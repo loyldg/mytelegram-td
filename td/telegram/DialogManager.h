@@ -10,6 +10,7 @@
 #include "td/telegram/AccessRights.h"
 #include "td/telegram/ChannelId.h"
 #include "td/telegram/ChatId.h"
+#include "td/telegram/CommunityId.h"
 #include "td/telegram/CustomEmojiId.h"
 #include "td/telegram/DialogId.h"
 #include "td/telegram/DialogLocation.h"
@@ -20,7 +21,6 @@
 #include "td/telegram/FolderId.h"
 #include "td/telegram/InputDialogId.h"
 #include "td/telegram/MessageId.h"
-#include "td/telegram/NotificationSettingsScope.h"
 #include "td/telegram/RecentDialogList.h"
 #include "td/telegram/SavedMessagesTopicId.h"
 #include "td/telegram/td_api.h"
@@ -122,7 +122,7 @@ class DialogManager final : public Actor {
 
   td_api::object_ptr<td_api::ChatType> get_chat_type_object(DialogId dialog_id, const char *source) const;
 
-  NotificationSettingsScope get_dialog_notification_setting_scope(DialogId dialog_id) const;
+  CommunityId get_dialog_linked_community_id(DialogId dialog_id) const;
 
   void migrate_dialog_to_megagroup(DialogId dialog_id, Promise<td_api::object_ptr<td_api::chat>> &&promise);
 
@@ -224,6 +224,9 @@ class DialogManager final : public Actor {
   void load_dialog_marks_as_unread();
 
   bool can_report_dialog(DialogId dialog_id) const;
+
+  static td_api::object_ptr<td_api::ReportChatResult> get_report_chat_result_object(
+      telegram_api::object_ptr<telegram_api::ReportResult> &&result);
 
   void report_dialog(DialogId dialog_id, const string &option_id, const vector<MessageId> &message_ids,
                      const string &text, Promise<td_api::object_ptr<td_api::ReportChatResult>> &&promise);

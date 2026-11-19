@@ -521,17 +521,16 @@ class WebPagesManager::WebPage {
   friend bool operator==(const WebPage &lhs, const WebPage &rhs) {
     return lhs.url_ == rhs.url_ && lhs.display_url_ == rhs.display_url_ && lhs.type_ == rhs.type_ &&
            lhs.site_name_ == rhs.site_name_ && lhs.title_ == rhs.title_ && lhs.description_ == rhs.description_ &&
-           lhs.photo_ == rhs.photo_ && lhs.type_ == rhs.type_ && lhs.embed_url_ == rhs.embed_url_ &&
-           lhs.embed_type_ == rhs.embed_type_ && lhs.embed_dimensions_ == rhs.embed_dimensions_ &&
-           lhs.duration_ == rhs.duration_ && lhs.author_ == rhs.author_ &&
-           lhs.has_large_media_ == rhs.has_large_media_ && lhs.video_cover_photo_ == rhs.video_cover_photo_ &&
-           lhs.document_ == rhs.document_ && lhs.documents_ == rhs.documents_ &&
-           lhs.theme_settings_ == rhs.theme_settings_ && lhs.story_full_ids_ == rhs.story_full_ids_ &&
-           lhs.sticker_ids_ == rhs.sticker_ids_ && lhs.star_gifts_ == rhs.star_gifts_ &&
-           lhs.auction_end_date_ == rhs.auction_end_date_ && lhs.gift_background_ == rhs.gift_background_ &&
-           lhs.custom_emoji_ids_ == rhs.custom_emoji_ids_ &&
+           lhs.photo_ == rhs.photo_ && lhs.embed_url_ == rhs.embed_url_ && lhs.embed_type_ == rhs.embed_type_ &&
+           lhs.embed_dimensions_ == rhs.embed_dimensions_ && lhs.duration_ == rhs.duration_ &&
+           lhs.author_ == rhs.author_ && lhs.has_large_media_ == rhs.has_large_media_ &&
+           lhs.video_cover_photo_ == rhs.video_cover_photo_ && lhs.document_ == rhs.document_ &&
+           lhs.documents_ == rhs.documents_ && lhs.theme_settings_ == rhs.theme_settings_ &&
+           lhs.story_full_ids_ == rhs.story_full_ids_ && lhs.sticker_ids_ == rhs.sticker_ids_ &&
+           lhs.star_gifts_ == rhs.star_gifts_ && lhs.custom_emoji_ids_ == rhs.custom_emoji_ids_ &&
            lhs.instant_view_.is_empty_ == rhs.instant_view_.is_empty_ &&
-           lhs.instant_view_.is_v2_ == rhs.instant_view_.is_v2_;
+           lhs.instant_view_.is_v2_ == rhs.instant_view_.is_v2_ && lhs.auction_end_date_ == rhs.auction_end_date_ &&
+           lhs.gift_background_ == rhs.gift_background_;
   }
 };
 
@@ -1122,7 +1121,7 @@ void WebPagesManager::register_poll_web_pages(PollId poll_id, vector<WebPageId> 
     if (it == poll_web_pages_.end()) {
       return;
     }
-    LOG(INFO) << "Unregister " << web_page_ids << " from " << poll_id;
+    LOG(INFO) << "Unregister " << it->second << " from " << poll_id;
     for (auto web_page_id : it->second) {
       CHECK(web_page_id.is_valid());
       auto &poll_ids = web_page_polls_[web_page_id];
@@ -2092,16 +2091,17 @@ td_api::object_ptr<td_api::linkPreview> WebPagesManager::get_link_preview_object
         }
         return string();
       });
-    } else if (host == "twitter.com" || ends_with(host, ".twitter.com")) {
+    } else if (host == "twitter.com" || ends_with(host, ".twitter.com") || host == "x.com" ||
+               ends_with(host, ".x.com")) {
       replace_entities(description.text, description.entities, [](const MessageEntity &entity, Slice text) {
         if (entity.type == MessageEntity::Type::Mention) {
-          return PSTRING() << "https://twitter.com/" << text.substr(1);
+          return PSTRING() << "https://x.com/" << text.substr(1);
         }
         if (entity.type == MessageEntity::Type::Hashtag) {
-          return PSTRING() << "https://twitter.com/hashtag/" << url_encode(text.substr(1));
+          return PSTRING() << "https://x.com/hashtag/" << url_encode(text.substr(1));
         }
         if (entity.type == MessageEntity::Type::Cashtag) {
-          return PSTRING() << "https://twitter.com/search?q=" << url_encode(text) << "&src=cashtag_click";
+          return PSTRING() << "https://x.com/search?q=" << url_encode(text) << "&src=cashtag_click";
         }
         return string();
       });
@@ -2158,7 +2158,7 @@ td_api::object_ptr<td_api::linkPreview> WebPagesManager::get_link_preview_object
         web_page->author_.empty()) {
       return true;
     }
-    if (web_page->site_name_ == "Twitter" || web_page->site_name_ == "Facebook" ||
+    if (web_page->site_name_ == "Twitter" || web_page->site_name_ == "X" || web_page->site_name_ == "Facebook" ||
         web_page->site_name_ == "Instagram") {
       return true;
     }
