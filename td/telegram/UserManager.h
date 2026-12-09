@@ -12,6 +12,7 @@
 #include "td/telegram/Birthdate.h"
 #include "td/telegram/BotCommand.h"
 #include "td/telegram/BotMenuButton.h"
+#include "td/telegram/BotProfileWidget.h"
 #include "td/telegram/BotVerifierSettings.h"
 #include "td/telegram/BusinessConnectionId.h"
 #include "td/telegram/ChannelId.h"
@@ -203,6 +204,17 @@ class UserManager final : public Actor {
 
   void on_update_bot_can_manage_emoji_status(UserId bot_user_id, bool can_manage_emoji_status);
 
+  void on_update_bot_profile_widget(UserId bot_user_id,
+                                    telegram_api::object_ptr<telegram_api::botProfileWidget> &&profile_widget);
+
+  void on_update_bot_profile_widget_chat_data(UserId bot_user_id, string &&chat_data);
+
+  Result<std::pair<string, int64>> get_bot_profile_widget_public_data(UserId bot_user_id);
+
+  void on_update_bot_profile_widget_public_data(UserId bot_user_id, string &&public_data, int64 public_data_hash);
+
+  void on_update_user_has_outgoing_messages(UserId user_id);
+
   void on_update_secret_chat(SecretChatId secret_chat_id, int64 access_hash, UserId user_id, SecretChatState state,
                              bool is_outbound, int32 ttl, int32 date, string key_hash, int32 layer,
                              FolderId initial_folder_id);
@@ -263,6 +275,8 @@ class UserManager final : public Actor {
   bool is_user_bot(UserId user_id) const;
 
   bool is_user_forum_bot(UserId user_id) const;
+
+  CommunityId get_user_linked_community_id(UserId user_id) const;
 
   struct BotData {
     string username;
@@ -472,10 +486,6 @@ class UserManager final : public Actor {
 
   void add_new_saved_music(td_api::object_ptr<td_api::inputAudio> &&input_audio, Promise<Unit> &&promise);
 
-  void on_uploaded_saved_music_file(FileUploadId file_upload_id, bool is_url,
-                                    telegram_api::object_ptr<telegram_api::MessageMedia> media,
-                                    Promise<Unit> &&promise);
-
   void add_saved_music(FileId file_id, FileId after_file_id, Promise<Unit> &&promise);
 
   void on_add_saved_music(FileId file_id, FileId after_file_id, Promise<Unit> &&promise);
@@ -655,6 +665,7 @@ class UserManager final : public Actor {
     bool can_be_edited_bot = false;
     bool has_main_app = false;
     bool has_bot_forum_view = false;
+    bool has_bot_forum_sidebar = false;
     bool can_bot_create_topics = false;
     bool can_manage_bots = false;
     bool is_inline_bot = false;
@@ -729,6 +740,7 @@ class UserManager final : public Actor {
     ReferralProgramInfo referral_program_info;
     unique_ptr<BotVerifierSettings> verifier_settings;
     UserId manager_bot_user_id;
+    unique_ptr<BotProfileWidget> profile_widget;
 
     string placeholder_path;
     int32 background_color = -1;
@@ -1064,6 +1076,8 @@ class UserManager final : public Actor {
 
   static void on_update_user_full_share_theme(UserFull *user_full, unique_ptr<ProfileShareTheme> &&share_theme);
 
+  static void on_update_user_full_profile_widget(UserFull *user_full, unique_ptr<BotProfileWidget> &&profile_widget);
+
   std::pair<int64, int64> get_saved_music_document_id(FileId saved_music_file_id, bool from_server = true) const;
 
   void check_is_saved_music(FileId file_id, Promise<Unit> &&promise);
@@ -1120,15 +1134,6 @@ class UserManager final : public Actor {
   UserPhotos *add_user_photos(UserId user_id);
 
   void apply_pending_user_photo(User *u, UserId user_id, const char *source);
-
-  void upload_saved_music(FileId file_id, Promise<Unit> &&promise);
-
-  void on_upload_saved_music(FileUploadId file_upload_id, telegram_api::object_ptr<telegram_api::InputFile> input_file);
-
-  void on_upload_saved_music_error(FileUploadId file_upload_id, Status status);
-
-  void do_upload_saved_music(FileUploadId file_upload_id,
-                             telegram_api::object_ptr<telegram_api::InputFile> &&input_file, Promise<Unit> &&promise);
 
   void send_get_user_saved_music_query(UserId user_id, const UserSavedMusic *user_saved_music,
                                        const vector<PendingGetSavedMusicRequest> &requests);
@@ -1361,11 +1366,6 @@ class UserManager final : public Actor {
     }
   };
   FlatHashMap<FileUploadId, UploadedProfilePhoto, FileUploadIdHash> being_uploaded_profile_photos_;
-
-  class UploadSavedMusicCallback;
-  std::shared_ptr<UploadSavedMusicCallback> upload_saved_music_callback_;
-
-  FlatHashMap<FileUploadId, Promise<Unit>, FileUploadIdHash> being_uploaded_saved_music_files_;
 
   struct ImportContactsTask {
     Promise<Unit> promise_;
