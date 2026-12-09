@@ -7,6 +7,7 @@
 #include "td/telegram/LinkManager.h"
 
 #include "td/telegram/AccessRights.h"
+#include "td/telegram/AuthManager.h"
 #include "td/telegram/BackgroundType.h"
 #include "td/telegram/ChannelId.h"
 #include "td/telegram/ChannelType.h"
@@ -95,11 +96,11 @@ static bool is_valid_game_name(Slice name) {
   return name.size() >= 3 && is_valid_username(name);
 }
 
-static bool is_valid_text_composition_style_name(CSlice name) {
+static bool is_valid_text_composition_style_name(Slice name) {
   return name.size() >= 8u && is_base64url_characters(name);
 }
 
-static bool is_valid_theme_name(CSlice name) {
+static bool is_valid_theme_name(Slice name) {
   return !name.empty() && check_utf8(name);
 }
 
@@ -115,7 +116,7 @@ static bool is_valid_language_pack_id(Slice language_pack_id) {
   return !language_pack_id.empty() && LanguagePackManager::check_language_code_name(language_pack_id);
 }
 
-static bool is_valid_upgraded_gift_name(CSlice name) {
+static bool is_valid_upgraded_gift_name(Slice name) {
   if (name.empty()) {
     return false;
   }
@@ -125,43 +126,43 @@ static bool is_valid_upgraded_gift_name(CSlice name) {
   return true;
 }
 
-static bool is_valid_user_token(CSlice token) {
+static bool is_valid_user_token(Slice token) {
   return !token.empty() && check_utf8(token);
 }
 
-static bool is_valid_login_code(CSlice code) {
+static bool is_valid_login_code(Slice code) {
   return !code.empty() && check_utf8(code);
 }
 
-static bool is_valid_premium_referrer(CSlice referrer) {
+static bool is_valid_premium_referrer(Slice referrer) {
   return check_utf8(referrer);
 }
 
-static bool is_valid_proxy_server(CSlice server) {
+static bool is_valid_proxy_server(Slice server) {
   return !server.empty() && server.size() <= 255u && check_utf8(server);
 }
 
-static bool is_valid_proxy_username(CSlice username) {
+static bool is_valid_proxy_username(Slice username) {
   return check_utf8(username);
 }
 
-static bool is_valid_proxy_password(CSlice password) {
+static bool is_valid_proxy_password(Slice password) {
   return check_utf8(password);
 }
 
-static bool is_valid_invoice_name(CSlice invoice_name) {
+static bool is_valid_invoice_name(Slice invoice_name) {
   return !invoice_name.empty() && check_utf8(invoice_name);
 }
 
-static bool is_valid_gift_code(CSlice gift_code) {
+static bool is_valid_gift_code(Slice gift_code) {
   return !gift_code.empty() && check_utf8(gift_code);
 }
 
-static bool is_valid_business_link_name(CSlice link_name) {
+static bool is_valid_business_link_name(Slice link_name) {
   return !link_name.empty() && check_utf8(link_name);
 }
 
-static bool is_valid_star_top_up_purpose(CSlice purpose) {
+static bool is_valid_star_top_up_purpose(Slice purpose) {
   return check_utf8(purpose);
 }
 
@@ -763,6 +764,18 @@ class LinkManager::InternalLinkBotAddToChannel final : public InternalLink {
  public:
   InternalLinkBotAddToChannel(string bot_username, AdministratorRights &&administrator_rights)
       : bot_username_(std::move(bot_username)), administrator_rights_(std::move(administrator_rights)) {
+  }
+};
+
+class LinkManager::InternalLinkBotInvite final : public InternalLink {
+  string bot_username_;
+
+  td_api::object_ptr<td_api::InternalLinkType> get_internal_link_type_object() const final {
+    return td_api::make_object<td_api::internalLinkTypeBotInvite>(bot_username_);
+  }
+
+ public:
+  explicit InternalLinkBotInvite(string bot_username) : bot_username_(std::move(bot_username)) {
   }
 };
 
@@ -2112,6 +2125,10 @@ LinkManager::LinkManager(Td *td, ActorShared<> parent) : td_(td), parent_(std::m
 LinkManager::~LinkManager() = default;
 
 void LinkManager::start_up() {
+  if (td_->auth_manager_->is_bot()) {
+    return;
+  }
+
   autologin_update_time_ = Time::now() - 365 * 86400;
 
   autologin_domains_ = full_split(G()->td_db()->get_binlog_pmc()->get("autologin_domains"), '\xFF');
@@ -2137,7 +2154,7 @@ static bool tolower_begins_with(Slice str, Slice prefix) {
   return true;
 }
 
-Result<string> LinkManager::check_link(CSlice link, bool http_only, bool https_only) {
+Result<string> LinkManager::check_link(Slice link, bool http_only, bool https_only) {
   auto result = check_link_impl(link, http_only, https_only);
   if (result.is_ok()) {
     return result;
@@ -2820,6 +2837,12 @@ unique_ptr<LinkManager::InternalLink> LinkManager::parse_tg_link_query(Slice que
       return td::make_unique<InternalLinkRequestManagedBot>(std::move(manager_bot_username),
                                                             std::move(new_bot_username), get_arg("name"));
     }
+  } else if (path.size() == 1 && path[0] == "botinvite") {
+    // botinvite?username=<bot_username>
+    auto bot_username = get_arg("username");
+    if (is_valid_username(bot_username)) {
+      return td::make_unique<InternalLinkBotInvite>(std::move(bot_username));
+    }
   }
   if (!path.empty() && !path[0].empty()) {
     return td::make_unique<InternalLinkUnknownDeepLink>(PSTRING() << "tg://" << query);
@@ -3086,6 +3109,9 @@ unique_ptr<LinkManager::InternalLink> LinkManager::parse_t_me_link_query(Slice q
   } else if (path.size() == 2u && path[0] == "newbot" && is_valid_username(path[1])) {
     // /newbot/<manager_bot_username>?name=<new_bot_name>
     return td::make_unique<InternalLinkRequestManagedBot>(string(path[1]), string(), get_arg("name"));
+  } else if (path.size() == 2u && path[0] == "botinvite" && is_valid_username(path[1])) {
+    // /botinvite/<bot_username>
+    return td::make_unique<InternalLinkBotInvite>(string(path[1]));
   } else if (is_valid_username(path[0]) && path[0] != "i") {
     if (path.size() >= 2 && to_integer<int64>(path[1]) > 0) {
       // /<username>/12345?single&thread=<thread_id>&comment=<message_id>&t=<media_timestamp>
@@ -3293,10 +3319,10 @@ unique_ptr<LinkManager::InternalLink> LinkManager::get_internal_link_passport(
   auto get_arg = [&args](Slice key) {
     for (auto &arg : args) {
       if (arg.first == key) {
-        return CSlice(arg.second);
+        return Slice(arg.second);
       }
     }
-    return CSlice();
+    return Slice();
   };
 
   UserId bot_user_id(to_integer<int64>(get_arg("bot_id")));
@@ -3499,6 +3525,17 @@ Result<string> LinkManager::get_internal_link_impl(const td_api::InternalLinkTyp
         return PSTRING() << "tg://resolve?domain=" << link->bot_username_ << "&startchannel" << admin;
       } else {
         return PSTRING() << get_t_me_url() << link->bot_username_ << "?startchannel" << admin;
+      }
+    }
+    case td_api::internalLinkTypeBotInvite::ID: {
+      auto link = static_cast<const td_api::internalLinkTypeBotInvite *>(type_ptr);
+      if (!is_valid_username(link->bot_username_)) {
+        return Status::Error(400, "Invalid bot username specified");
+      }
+      if (is_internal) {
+        return PSTRING() << "tg://botinvite?username=" << link->bot_username_;
+      } else {
+        return PSTRING() << get_t_me_url() << "botinvite/" << link->bot_username_;
       }
     }
     case td_api::internalLinkTypeBotStart::ID: {

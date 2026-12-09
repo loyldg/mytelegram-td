@@ -65,6 +65,7 @@
 #include "td/telegram/net/ProxyChecker.h"
 #include "td/telegram/net/TempAuthKeyWatchdog.h"
 #include "td/telegram/net/WebProxyManager.h"
+#include "td/telegram/NewsFeedManager.h"
 #include "td/telegram/NotificationManager.h"
 #include "td/telegram/NotificationSettingsManager.h"
 #include "td/telegram/OnlineManager.h"
@@ -112,6 +113,7 @@
 #include "td/telegram/WebBrowserManager.h"
 #include "td/telegram/WebPagesManager.h"
 #include "td/telegram/WelcomeMessageManager.h"
+#include "td/telegram/WidgetManager.h"
 
 #include "td/db/binlog/BinlogEvent.h"
 
@@ -555,6 +557,7 @@ void Td::dec_actor_refcnt() {
       reset_manager(message_import_manager_, "MessageImportManager");
       reset_manager(message_query_manager_, "MessageQueryManager");
       reset_manager(messages_manager_, "MessagesManager");
+      reset_manager(news_feed_manager_, "NewsFeedManager");
       reset_manager(notification_manager_, "NotificationManager");
       reset_manager(notification_settings_manager_, "NotificationSettingsManager");
       reset_manager(online_manager_, "OnlineManager");
@@ -590,6 +593,7 @@ void Td::dec_actor_refcnt() {
       reset_manager(web_browser_manager_, "WebBrowserManager");
       reset_manager(web_pages_manager_, "WebPagesManager");
       reset_manager(welcome_message_manager_, "WelcomeMessageManager");
+      reset_manager(widget_manager_, "WidgetManager");
 
       G()->set_option_manager(nullptr);
       option_manager_.reset();
@@ -705,6 +709,7 @@ void Td::clear() {
   reset_actor(ActorOwn<Actor>(std::move(account_manager_actor_)));
   reset_actor(ActorOwn<Actor>(std::move(animations_manager_actor_)));
   reset_actor(ActorOwn<Actor>(std::move(attach_menu_manager_actor_)));
+  reset_actor(ActorOwn<Actor>(std::move(audios_manager_actor_)));
   reset_actor(ActorOwn<Actor>(std::move(auth_manager_actor_)));
   reset_actor(ActorOwn<Actor>(std::move(autosave_manager_actor_)));
   reset_actor(ActorOwn<Actor>(std::move(background_manager_actor_)));
@@ -738,6 +743,7 @@ void Td::clear() {
   reset_actor(ActorOwn<Actor>(std::move(message_import_manager_actor_)));
   reset_actor(ActorOwn<Actor>(std::move(message_query_manager_actor_)));
   reset_actor(ActorOwn<Actor>(std::move(messages_manager_actor_)));
+  reset_actor(ActorOwn<Actor>(std::move(news_feed_manager_actor_)));
   reset_actor(ActorOwn<Actor>(std::move(notification_manager_actor_)));
   reset_actor(ActorOwn<Actor>(std::move(notification_settings_manager_actor_)));
   reset_actor(ActorOwn<Actor>(std::move(online_manager_actor_)));
@@ -772,6 +778,7 @@ void Td::clear() {
   reset_actor(ActorOwn<Actor>(std::move(web_browser_manager_actor_)));
   reset_actor(ActorOwn<Actor>(std::move(web_pages_manager_actor_)));
   reset_actor(ActorOwn<Actor>(std::move(welcome_message_manager_actor_)));
+  reset_actor(ActorOwn<Actor>(std::move(widget_manager_actor_)));
   LOG(DEBUG) << "All actors were cleared" << timer;
 }
 
@@ -809,6 +816,8 @@ void Td::close_impl(bool destroy_flag) {
   close_flag_ = 1;
   G()->set_close_flag();
   send_closure(auth_manager_actor_, &AuthManager::on_closing, destroy_flag);
+  send_closure(call_manager_actor_, &CallManager::on_closing);
+  group_call_manager_->on_closing();
   updates_manager_->timeout_expired();  // save PTS and QTS
 
   // wait till all request_actors will stop
@@ -1037,6 +1046,9 @@ void Td::process_binlog_events(TdDb::OpenedDatabase &&events) {
   send_closure_later(messages_manager_actor_, &MessagesManager::on_binlog_events,
                      std::move(events.to_messages_manager));
 
+  send_closure_later(news_feed_manager_actor_, &NewsFeedManager::on_binlog_events,
+                     std::move(events.to_news_feed_manager));
+
   send_closure_later(story_manager_actor_, &StoryManager::on_binlog_events, std::move(events.to_story_manager));
 
   send_closure_later(notification_manager_actor_, &NotificationManager::on_binlog_events,
@@ -1158,7 +1170,6 @@ void Td::init_file_manager() {
 
 void Td::init_non_actor_managers() {
   VLOG(td_init) << "Create Managers";
-  audios_manager_ = make_unique<AudiosManager>(this);
   callback_queries_manager_ = make_unique<CallbackQueriesManager>(this);
   documents_manager_ = make_unique<DocumentsManager>(this);
   videos_manager_ = make_unique<VideosManager>(this);
@@ -1174,6 +1185,9 @@ void Td::init_managers() {
   attach_menu_manager_ = make_unique<AttachMenuManager>(this, create_reference());
   attach_menu_manager_actor_ = register_actor("AttachMenuManager", attach_menu_manager_.get());
   G()->set_attach_menu_manager(attach_menu_manager_actor_.get());
+  audios_manager_ = make_unique<AudiosManager>(this, create_reference());
+  audios_manager_actor_ = register_actor("AudiosManager", audios_manager_.get());
+  G()->set_audios_manager(audios_manager_actor_.get());
   autosave_manager_ = make_unique<AutosaveManager>(this, create_reference());
   autosave_manager_actor_ = register_actor("AutosaveManager", autosave_manager_.get());
   G()->set_autosave_manager(autosave_manager_actor_.get());
@@ -1259,6 +1273,9 @@ void Td::init_managers() {
   messages_manager_ = make_unique<MessagesManager>(this, create_reference());
   messages_manager_actor_ = register_actor("MessagesManager", messages_manager_.get());
   G()->set_messages_manager(messages_manager_actor_.get());
+  news_feed_manager_ = make_unique<NewsFeedManager>(this, create_reference());
+  news_feed_manager_actor_ = register_actor("NewsFeedManager", news_feed_manager_.get());
+  G()->set_news_feed_manager(news_feed_manager_actor_.get());
   notification_manager_ = make_unique<NotificationManager>(this, create_reference());
   notification_manager_actor_ = register_actor("NotificationManager", notification_manager_.get());
   G()->set_notification_manager(notification_manager_actor_.get());
@@ -1352,6 +1369,9 @@ void Td::init_managers() {
   welcome_message_manager_ = make_unique<WelcomeMessageManager>(this, create_reference());
   welcome_message_manager_actor_ = register_actor("WelcomeMessageManager", welcome_message_manager_.get());
   G()->set_welcome_message_manager(welcome_message_manager_actor_.get());
+  widget_manager_ = make_unique<WidgetManager>(this, create_reference());
+  widget_manager_actor_ = register_actor("WidgetManager", widget_manager_.get());
+  G()->set_widget_manager(widget_manager_actor_.get());
 }
 
 void Td::init_pure_actor_managers(const Parameters &parameters) {

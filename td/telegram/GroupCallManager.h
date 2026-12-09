@@ -199,6 +199,8 @@ class GroupCallManager final : public Actor {
 
   void leave_group_call(GroupCallId group_call_id, Promise<Unit> &&promise);
 
+  void on_closing();
+
   void discard_group_call(GroupCallId group_call_id, Promise<Unit> &&promise);
 
   void on_update_dialog_about(DialogId dialog_id, const string &about, bool from_server);
@@ -675,8 +677,6 @@ class GroupCallManager final : public Actor {
   FlatHashMap<MessageFullId, int64, MessageFullIdHash> group_call_messages_;
   FlatHashMap<int64, MessageFullId> group_call_message_full_ids_;
   int64 current_call_id_ = 0;
-
-  FlatHashMap<DialogId, InputGroupCallId, DialogIdHash> dialog_live_stories_;
 
   uint64 toggle_recording_generation_ = 0;
 
